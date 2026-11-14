@@ -1,0 +1,30 @@
+name: menged
+description: Accessible, voice-first journeys. Built with Flutter.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.12.0
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.9
+  flutter_riverpod: ^3.5.0
+  dio: ^5.10.0
+  flutter_tts: ^4.2.5
+  shared_preferences: ^2.5.6
+  geolocator: ^14.1.2
+  permission_handler: ^13.0.2
+  vibration: ^3.2.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: MengedSans
+      fonts:
+        - asset: assets/fonts/MengedSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/MengedSans-Bold.ttf
+          weight: 700

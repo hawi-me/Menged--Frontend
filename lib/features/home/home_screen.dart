@@ -1,4 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import '../../app/theme.dart';
+import '../../core/api/api_client.dart';
+import '../tour/tours_section.dart';
+import '../tour/what_is_this.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/settings/settings.dart';
 import '../../core/location/location_service.dart';
@@ -16,9 +22,125 @@ class _HomeState extends ConsumerState<HomeScreen> {
   final from = TextEditingController(text: 'Current location'),
       to = TextEditingController();
   final form = GlobalKey<FormState>();
-  bool locating = false;
+  bool locating = false, searching = false, starting = false;
+  Timer? _debounce;
+  List<ApiPlace> suggestions = [];
+  ApiPlace? picked;
+  Position? here;
+
+  void _onDestChanged(String v) {
+    picked = null;
+    _debounce?.cancel();
+    if (v.trim().length < 2) {
+      setState(() => suggestions = []);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 400), () async {
+      setState(() => searching = true);
+      try {
+        final r = await ref.read(apiProvider).search(v.trim());
+        if (mounted && to.text.trim() == v.trim()) {
+          setState(() => suggestions = r);
+        }
+      } catch (_) {
+        if (mounted) setState(() => suggestions = []);
+      } finally {
+        if (mounted) setState(() => searching = false);
+      }
+    });
+  }
+
+  Widget _modePicker(BuildContext c, AppSettings settings) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        'How should we guide you?',
+        style: Theme.of(c).textTheme.titleMedium,
+      ),
+      const SizedBox(height: 10),
+      SegmentedButton<String>(
+        showSelectedIcon: false,
+        style: SegmentedButton.styleFrom(
+          minimumSize: const Size(48, 56),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        segments: const [
+          ButtonSegment(
+            value: 'commute',
+            icon: Icon(Icons.directions_walk_rounded),
+            label: Text('Commute'),
+          ),
+          ButtonSegment(
+            value: 'tour',
+            icon: Icon(Icons.account_balance_rounded),
+            label: Text('Tour'),
+          ),
+        ],
+        selected: {settings.mode},
+        onSelectionChanged: (v) => ref
+            .read(settingsProvider.notifier)
+            .save(settings.copyWith(mode: v.first)),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        settings.tour
+            ? 'Stories about the places you pass, on top of your updates.'
+            : 'Short, clear updates. Just what you need to get there.',
+        style: Theme.of(c).textTheme.bodySmall,
+      ),
+    ],
+  );
+
+  Widget _suggestions(BuildContext c) => AnimatedSize(
+    duration: const Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+    child: suggestions.isEmpty
+        ? const SizedBox(width: double.infinity)
+        : Container(
+            margin: const EdgeInsets.only(top: 8),
+            decoration: BoxDecoration(
+              color: Theme.of(c).colorScheme.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Theme.of(c).dividerColor),
+            ),
+            child: Column(
+              children: [
+                for (final p in suggestions)
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    leading: const IconBadge(Icons.place_rounded, size: 38),
+                    title: Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: p.detail.isEmpty
+                        ? null
+                        : Text(
+                            p.detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: secondary(c)),
+                          ),
+                    onTap: () => setState(() {
+                      to.text = p.name;
+                      picked = p;
+                      suggestions = [];
+                    }),
+                  ),
+              ],
+            ),
+          ),
+  );
+
   @override
   void dispose() {
+    _debounce?.cancel();
     from.dispose();
     to.dispose();
     super.dispose();
@@ -32,15 +154,53 @@ class _HomeState extends ConsumerState<HomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Eyebrow('A little guidance, wherever you go'),
-        const SizedBox(height: 14),
-        Text('Where are we going?', style: Theme.of(c).textTheme.headlineLarge),
-        const SizedBox(height: 10),
-        Text(
-          'Familiar places. New possibilities. Let’s take the next step.',
-          style: TextStyle(fontSize: 16, color: secondary(c)),
+        Reveal(
+          child: Panel(
+            gradient: brandGradient,
+            padding: const EdgeInsets.fromLTRB(28, 30, 28, 30),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  right: -30,
+                  top: -40,
+                  child: ExcludeSemantics(
+                    child: Container(
+                      width: 180,
+                      height: 180,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: mint.withValues(alpha: .12),
+                      ),
+                    ),
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Eyebrow('A little guidance, wherever you go', color: mint),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Where are we going?',
+                      style: Theme.of(
+                        c,
+                      ).textTheme.headlineLarge?.copyWith(color: Colors.white),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Familiar places. New possibilities. Let’s take the next step.',
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: Colors.white.withValues(alpha: .8),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(height: 30),
+        const SizedBox(height: 24),
         if (trip.status == TripStatus.active) ...[
           ActionTile(
             icon: Icons.route_rounded,
@@ -134,6 +294,7 @@ class _HomeState extends ConsumerState<HomeScreen> {
                         TextFormField(
                           controller: to,
                           textInputAction: TextInputAction.done,
+                          onChanged: _onDestChanged,
                           onFieldSubmitted: (_) => _confirm(),
                           decoration: InputDecoration(
                             labelText: 'To',
@@ -142,11 +303,29 @@ class _HomeState extends ConsumerState<HomeScreen> {
                               Icons.location_on_outlined,
                               size: 22,
                             ),
-                            suffixIcon: IconButton(
-                              tooltip: 'Clear destination',
-                              onPressed: () => to.clear(),
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                            ),
+                            suffixIcon: searching
+                                ? const Padding(
+                                    padding: EdgeInsets.all(15),
+                                    child: SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                  )
+                                : IconButton(
+                                    tooltip: 'Clear destination',
+                                    onPressed: () => setState(() {
+                                      to.clear();
+                                      picked = null;
+                                      suggestions = [];
+                                    }),
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 18,
+                                    ),
+                                  ),
                           ),
                           validator: (v) => v == null || v.trim().isEmpty
                               ? 'Where would you like to go?'
@@ -155,11 +334,16 @@ class _HomeState extends ConsumerState<HomeScreen> {
                               ? 'Choose a different destination.'
                               : null,
                         ),
-                        const SizedBox(height: 24),
+                        _suggestions(c),
+                        const SizedBox(height: 20),
+                        _modePicker(c, settings),
+                        const SizedBox(height: 20),
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton.icon(
-                            onPressed: trip.status == TripStatus.active
+                            onPressed: starting
+                                ? null
+                                : trip.status == TripStatus.active
                                 ? widget.onTrip
                                 : _confirm,
                             label: Text(
@@ -167,10 +351,18 @@ class _HomeState extends ConsumerState<HomeScreen> {
                                   ? 'Return to my trip'
                                   : 'Start my trip',
                             ),
-                            icon: const Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 20,
-                            ),
+                            icon: starting
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.arrow_forward_rounded,
+                                    size: 20,
+                                  ),
                             iconAlignment: IconAlignment.end,
                           ),
                         ),
@@ -186,7 +378,7 @@ class _HomeState extends ConsumerState<HomeScreen> {
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
-                                'Demo trip · No location tracking',
+                                'Location is used only during a live trip',
                                 style: Theme.of(c).textTheme.bodySmall,
                               ),
                             ),
@@ -195,6 +387,16 @@ class _HomeState extends ConsumerState<HomeScreen> {
                       ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 28),
+                const ToursSection(),
+                const SizedBox(height: 16),
+                ActionTile(
+                  icon: Icons.travel_explore_rounded,
+                  title: 'What is this?',
+                  subtitle:
+                      'Point your phone at a building and hear what it is',
+                  onTap: () => showWhatIsThis(c),
                 ),
                 const SizedBox(height: 28),
                 Row(
@@ -265,7 +467,7 @@ class _HomeState extends ConsumerState<HomeScreen> {
                                 style: TextStyle(fontWeight: FontWeight.w600),
                               ),
                               Text(
-                                'Completed demo trips will appear here.',
+                                'Completed trips will appear here.',
                                 style: TextStyle(
                                   color: secondary(c),
                                   fontSize: 13,
@@ -285,7 +487,7 @@ class _HomeState extends ConsumerState<HomeScreen> {
                         icon: Icons.history_rounded,
                         title: r.to,
                         subtitle:
-                            'From ${r.from} · ${r.date.day}/${r.date.month} · Demo',
+                            'From ${r.from} · ${r.date.day}/${r.date.month}',
                         onTap: () {
                           from.text = r.from;
                           to.text = r.to;
@@ -548,14 +750,17 @@ class _HomeState extends ConsumerState<HomeScreen> {
   Future<void> _locate() async {
     setState(() => locating = true);
     try {
-      final p = await LocationService().current();
+      final p = await LocationService().accurate(
+        wait: const Duration(seconds: 8),
+      );
+      here = p;
+      var label = 'Current location';
+      try {
+        label = await ref.read(apiProvider).where(p.latitude, p.longitude);
+      } catch (_) {}
       if (mounted) {
-        from.text =
-            '${p.latitude.toStringAsFixed(4)}, ${p.longitude.toStringAsFixed(4)}';
-        toast(
-          context,
-          'Starting point found. Demo trips do not track your location.',
-        );
+        from.text = label.length > 60 ? 'Current location' : label;
+        toast(context, 'Starting point found.');
       }
     } catch (e) {
       if (mounted) toast(context, e.toString().replaceFirst('Exception: ', ''));
@@ -571,51 +776,72 @@ class _HomeState extends ConsumerState<HomeScreen> {
     }
     if (!form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
+    final destination = to.text.trim();
     final origin = from.text.trim() == 'Current location'
         ? 'Meskel Square'
         : from.text.trim();
-    final destination = to.text.trim();
-    final yes = await showDialog<bool>(
+    final choice = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Ready for a practice trip?'),
+        icon: const IconBadge(Icons.route_rounded, size: 56, filled: true),
+        title: const Text('Ready to go?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Tag('Simulated journey', icon: Icons.science_outlined),
-            const SizedBox(height: 20),
-            Text(
-              '$origin to $destination',
-              style: Theme.of(c).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              '25 simulated minutes · 5.2 km\nThe demo plays in about 72 seconds. These are sample updates, not real directions.',
-            ),
-            if (from.text.trim() == 'Current location') ...[
-              const SizedBox(height: 12),
-              const Text(
-                'For this demo, your starting point is Meskel Square.',
-              ),
+            Text('To $destination', style: Theme.of(c).textTheme.titleLarge),
+            if (picked?.detail.isNotEmpty ?? false) ...[
+              const SizedBox(height: 4),
+              Text(picked!.detail, style: Theme.of(c).textTheme.bodySmall),
             ],
+            const SizedBox(height: 16),
+            const Text(
+              'A live trip follows your real location and sends real updates. A practice trip simulates the journey in about 72 seconds.',
+            ),
           ],
         ),
+        actionsOverflowButtonSpacing: 8,
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(c, false),
+            onPressed: () => Navigator.pop(c),
             child: const Text('Change'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(c, 'demo'),
             child: const Text('Start demo trip'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(c, 'live'),
+            icon: const Icon(Icons.sensors_rounded, size: 18),
+            label: const Text('Start live trip'),
           ),
         ],
       ),
     );
-    if (yes == true && mounted) {
+    if (!mounted || choice == null) return;
+    if (choice == 'demo') {
       ref.read(tripProvider.notifier).start(origin, destination);
       widget.onTrip();
+      return;
+    }
+    setState(() => starting = true);
+    try {
+      final position = await LocationService().accurate();
+      await ref
+          .read(tripProvider.notifier)
+          .startLive(destination: picked, query: destination, start: position);
+      widget.onTrip();
+    } catch (e) {
+      if (mounted) {
+        toast(
+          context,
+          e is Exception && e.toString().startsWith('Exception: ')
+              ? e.toString().replaceFirst('Exception: ', '')
+              : 'Couldn’t start a live trip. Check your connection, or try a practice trip.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => starting = false);
     }
   }
 }

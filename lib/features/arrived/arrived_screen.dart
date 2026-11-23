@@ -15,12 +15,12 @@ class ArrivedScreen extends ConsumerWidget {
         child: Column(
           children: [
             const SizedBox(height: 20),
-            const Tag(
-              'Demo journey complete',
+            Tag(
+              trip.live ? 'Journey complete' : 'Demo journey complete',
               icon: Icons.check_circle_outline_rounded,
             ),
             const SizedBox(height: 20),
-            const JourneyArt(size: 240),
+            const Reveal(child: JourneyArt(size: 240)),
             const SizedBox(height: 20),
             Semantics(
               liveRegion: true,
@@ -50,14 +50,18 @@ class ArrivedScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '25 simulated minutes · 5.2 km',
+                    trip.live
+                        ? '${((trip.totalM ?? 0) / 1000).toStringAsFixed(1)} km travelled'
+                        : '25 simulated minutes · 5.2 km',
                     style: TextStyle(color: secondary(c)),
                   ),
                   const SizedBox(height: 18),
                   const Divider(),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Guidance has ended. Your location was not tracked in this demo.',
+                  Text(
+                    trip.live
+                        ? 'Guidance has ended. Location sharing has stopped.'
+                        : 'Guidance has ended. Your location was not tracked in this demo.',
                     textAlign: TextAlign.center,
                   ),
                 ],

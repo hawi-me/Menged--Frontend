@@ -14,6 +14,8 @@ import 'package:menged/features/arrived/arrived_screen.dart';
 import 'package:menged/features/settings/settings_screen.dart';
 import 'package:menged/features/welcome/welcome_screen.dart';
 import 'package:menged/app/theme.dart';
+import 'package:menged/core/haptics/haptics_service.dart';
+import 'package:menged/features/tour/story_widgets.dart';
 
 Future<SharedPreferences> preferences({bool onboarded = true}) async {
   SharedPreferences.setMockInitialValues({
@@ -53,7 +55,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [preferencesProvider.overrideWithValue(prefs)],
-        child: const MengedApp(),
+        child: const MengedApp(splash: false),
       ),
     );
     expect(find.text('More confidence.\nEvery journey.'), findsOneWidget);
@@ -77,7 +79,7 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: const MengedApp(),
+          child: const MengedApp(splash: false),
         ),
       );
       await tapVisible(tester, find.text('Start my trip'));
@@ -87,7 +89,7 @@ void main() {
         'Bole Medhanialem',
       );
       await tapVisible(tester, find.text('Start my trip'));
-      expect(find.text('Ready for a practice trip?'), findsOneWidget);
+      expect(find.text('Ready to go?'), findsOneWidget);
       await tapVisible(tester, find.text('Start demo trip'));
       expect(find.text('You’re on your way.'), findsOneWidget);
       await tapVisible(tester, find.text('Nearby restaurants'));
@@ -138,7 +140,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [preferencesProvider.overrideWithValue(prefs)],
-        child: const MengedApp(),
+        child: const MengedApp(splash: false),
       ),
     );
     await tapVisible(tester, find.text('Settings').first);
@@ -214,4 +216,63 @@ void main() {
       );
     }
   }
+
+  testWidgets('One-screen setup saves language, Tour mode and voice', (
+    tester,
+  ) async {
+    final prefs = await preferences(onboarded: false);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(prefs)],
+        child: const MengedApp(splash: false),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.text('አማርኛ'));
+    await tapVisible(tester, find.text('Tour'));
+    await tapVisible(tester, find.text('Let’s get started'));
+    final saved = jsonDecode(prefs.getString('menged.settings')!);
+    expect(saved['onboarded'], true);
+    expect(saved['mode'], 'tour');
+    expect(saved['language'], 'Amharic');
+    expect(find.text('Where are we going?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Story card shows the source, Tell me more and Skip', (
+    tester,
+  ) async {
+    final prefs = await preferences();
+    final story = TripMessage(
+      '🏛 On your right is Meskel Square. The city’s main square.\n— Source: Wikipedia',
+      DateTime(2026),
+      AlertKind.normal,
+      type: 'tour_story',
+      params: const {
+        'place_id': 7,
+        'place': 'Meskel Square',
+        'source': 'wikipedia',
+        'has_more': true,
+      },
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [preferencesProvider.overrideWithValue(prefs)],
+        child: MaterialApp(
+          theme: appTheme(Brightness.light),
+          home: Scaffold(body: StoryCard(message: story)),
+        ),
+      ),
+    );
+    expect(find.text('Meskel Square'), findsOneWidget);
+    expect(find.text('Source: Wikipedia'), findsOneWidget);
+    expect(find.textContaining('— Source'), findsNothing); // shown as a chip
+    expect(find.text('Tell me more'), findsOneWidget);
+    expect(find.text('Skip'), findsOneWidget);
+    expect(story.isStory && story.placeId == 7, isTrue);
+    await tester.tap(find.text('Skip'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }
+

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/settings/settings.dart';
 import '../features/welcome/welcome_screen.dart';
+import '../features/splash/splash_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/trip/trip_screen.dart';
 import '../features/trip/trip_state.dart';
@@ -12,7 +13,8 @@ import '../shared/widgets.dart';
 import 'theme.dart';
 
 class MengedApp extends ConsumerWidget {
-  const MengedApp({super.key});
+  const MengedApp({super.key, this.splash = true});
+  final bool splash;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
@@ -22,9 +24,21 @@ class MengedApp extends ConsumerWidget {
       theme: appTheme(Brightness.light),
       darkTheme: appTheme(Brightness.dark),
       themeMode: settings.theme,
-      home: settings.onboarded ? const AppShell() : const WelcomeScreen(),
+      home: splash ? const SplashScreen(next: RootGate()) : const RootGate(),
     );
   }
+}
+
+/// Onboarding until finished, then the app — reacts to settings changes.
+class RootGate extends ConsumerWidget {
+  const RootGate({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => AnimatedSwitcher(
+    duration: const Duration(milliseconds: 450),
+    child: ref.watch(settingsProvider.select((s) => s.onboarded))
+        ? const AppShell()
+        : const WelcomeScreen(),
+  );
 }
 
 enum AppPage { home, trip, nearby, settings }
@@ -44,7 +58,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     final settings = ref.watch(settingsProvider);
     ref.listen(tripProvider, (previous, next) {
       if (previous?.status != next.status &&
-          next.status == TripStatus.arrived) {
+          (next.status == TripStatus.arrived ||
+              next.status == TripStatus.active)) {
         go(AppPage.trip);
       }
     });
@@ -127,34 +142,34 @@ class _AppShellState extends ConsumerState<AppShell> {
                       ),
                       const Spacer(),
                       Panel(
-                        padding: const EdgeInsets.all(16),
-                        color: soft(c),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.headphones_outlined,
-                              color: Theme.of(c).colorScheme.primary,
-                            ),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'Your journey.\nYour way.',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 17,
-                                height: 1.4,
+                        padding: const EdgeInsets.all(18),
+                        gradient: brandGradient,
+                        child: DefaultTextStyle.merge(
+                          style: const TextStyle(color: Colors.white),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.headphones_rounded, color: mint),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Your journey.\nYour way.',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 17,
+                                  height: 1.4,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Clear words, gentle nudges.\nWe’re with you along the way.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 1.7,
-                                color: secondary(c),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Clear words, gentle nudges.\nWe’re with you along the way.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.7,
+                                  color: Colors.white.withValues(alpha: .75),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 22),
@@ -188,8 +203,11 @@ class _AppShellState extends ConsumerState<AppShell> {
                       vertical: 18,
                     ),
                     decoration: BoxDecoration(
+                      color: Theme.of(c).scaffoldBackgroundColor,
                       border: Border(
-                        bottom: BorderSide(color: Theme.of(c).dividerColor),
+                        bottom: BorderSide(
+                          color: Theme.of(c).dividerColor.withValues(alpha: .6),
+                        ),
                       ),
                     ),
                     child: Row(
@@ -207,8 +225,14 @@ class _AppShellState extends ConsumerState<AppShell> {
                             style: TextStyle(fontSize: 14, color: secondary(c)),
                           ),
                         const Spacer(),
-                        if (wide || MediaQuery.sizeOf(c).width > 400)
-                          const Tag('Demo mode', icon: Icons.science_outlined),
+                        if (trip.status == TripStatus.active &&
+                            (wide || MediaQuery.sizeOf(c).width > 400))
+                          Tag(
+                            trip.live ? 'Live trip' : 'Practice trip',
+                            icon: trip.live
+                                ? Icons.sensors_rounded
+                                : Icons.science_outlined,
+                          ),
                         const SizedBox(width: 12),
                         IconButton(
                           tooltip: settings.voice
@@ -228,13 +252,16 @@ class _AppShellState extends ConsumerState<AppShell> {
                           Container(
                             margin: const EdgeInsets.only(left: 14),
                             padding: const EdgeInsets.all(11),
-                            decoration: BoxDecoration(
-                              color: soft(c),
+                            decoration: const BoxDecoration(
+                              gradient: brandGradient,
                               shape: BoxShape.circle,
                             ),
                             child: const Text(
                               'M',
-                              style: TextStyle(fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                       ],
@@ -247,7 +274,24 @@ class _AppShellState extends ConsumerState<AppShell> {
                         alignment: Alignment.topCenter,
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 1240),
-                          child: content,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 320),
+                            switchInCurve: Curves.easeOutCubic,
+                            transitionBuilder: (child, a) => FadeTransition(
+                              opacity: a,
+                              child: SlideTransition(
+                                position: Tween(
+                                  begin: const Offset(0, .02),
+                                  end: Offset.zero,
+                                ).animate(a),
+                                child: child,
+                              ),
+                            ),
+                            child: KeyedSubtree(
+                              key: ValueKey(page),
+                              child: content,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -276,6 +320,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.route_outlined),
+                  selectedIcon: Icon(Icons.route_rounded),
                   label: 'My trip',
                 ),
                 NavigationDestination(
@@ -333,7 +378,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       title: const Text('A little help'),
       content: const SingleChildScrollView(
         child: Text(
-          'Choose your starting place and destination, then start a demo trip. Menged shares clear text updates and can read them aloud.\n\nOn your trip, ask where you are, repeat an update, or explore nearby places. Stop trip always asks for confirmation.\n\nDemo mode uses simulated information. It does not provide real navigation or track your location.',
+          'Search for a destination and start a live trip. Menged uses your location only while a trip is active, and shares clear updates it can read aloud.\n\nOn your trip, ask where you are, repeat an update, or explore nearby places. Stop trip always asks for confirmation.\n\nPrefer to practise first? A practice trip simulates the journey without using your location.',
         ),
       ),
       actions: [

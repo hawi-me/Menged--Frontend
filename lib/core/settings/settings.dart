@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import '../api/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,10 +24,15 @@ class AppSettings {
     this.onboarded = false,
     this.home = '',
     this.work = '',
+    this.mode = 'commute',
   });
   final bool voice, vibration, screenReader, onboarded;
   final double speed;
   final String alertLevel, language, home, work;
+
+  /// 'commute' (short updates) or 'tour' (stories about places passed).
+  final String mode;
+  bool get tour => mode == 'tour';
   final ThemeMode theme;
   AppSettings copyWith({
     bool? voice,
@@ -38,6 +45,7 @@ class AppSettings {
     ThemeMode? theme,
     String? home,
     String? work,
+    String? mode,
   }) => AppSettings(
     voice: voice ?? this.voice,
     vibration: vibration ?? this.vibration,
@@ -49,6 +57,7 @@ class AppSettings {
     theme: theme ?? this.theme,
     home: home ?? this.home,
     work: work ?? this.work,
+    mode: mode ?? this.mode,
   );
   Map<String, dynamic> toJson() => {
     'voice': voice,
@@ -61,6 +70,7 @@ class AppSettings {
     'onboarded': onboarded,
     'home': home,
     'work': work,
+    'mode': mode,
   };
   factory AppSettings.fromJson(Map<String, dynamic> data) => AppSettings(
     voice: data['voice'] as bool? ?? true,
@@ -76,6 +86,7 @@ class AppSettings {
     onboarded: data['onboarded'] as bool? ?? false,
     home: data['home'] as String? ?? '',
     work: data['work'] as String? ?? '',
+    mode: data['mode'] == 'tour' ? 'tour' : 'commute',
   );
 }
 
@@ -96,6 +107,16 @@ class SettingsController extends Notifier<AppSettings> {
     await ref
         .read(preferencesProvider)
         .setString('menged.settings', jsonEncode(value.toJson()));
+    final old = state;
     state = value;
+    if (old.language != value.language ||
+        old.voice != value.voice ||
+        old.alertLevel != value.alertLevel ||
+        old.mode != value.mode) {
+      // Best effort: keep the server's voice/alert rules in step with the app.
+      unawaited(
+        ref.read(apiProvider).putSettings(value).then((_) {}, onError: (_) {}),
+      );
+    }
   }
 }
